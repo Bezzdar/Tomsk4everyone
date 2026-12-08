@@ -15,6 +15,7 @@ services:
       - ./init/002_articles_v2.sql:/docker-entrypoint-initdb.d/002_articles_v2.sql:ro
       - ./init/003_task_completions.sql:/docker-entrypoint-initdb.d/003_task_completions.sql:ro
       - ./init/004_user_test_ready.sql:/docker-entrypoint-initdb.d/004_user_test_ready.sql:ro
+      - ./init/005_article_locations.sql:/docker-entrypoint-initdb.d/005_article_locations.sql:ro
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U postgres -d ${DB_NAME:-tomsk}"]
       interval: 5s

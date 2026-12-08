@@ -1,0 +1,52 @@
+// Requires playwright and a static server serving the project root on port 8765.
+const { chromium } = require('playwright');
+const assert = require('node:assert/strict');
+(async () => {
+ const browser = await chromium.launch({executablePath:process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH || undefined,headless:true});
+ const context = await browser.newContext({permissions:['geolocation'],geolocation:{latitude:56.47,longitude:84.95,accuracy:20},viewport:{width:1280,height:900}});
+ await context.route('https://fonts.googleapis.com/**',r=>r.abort());
+ await context.route('https://fonts.gstatic.com/**',r=>r.abort());
+ let articles=[{title:'Проверка <img src=x onerror=alert(1)>',slug:'test',link:'/HTML/article-view.html?slug=test',latitude:56.48,longitude:84.96},{title:'Без координат',slug:'no-coords',latitude:null,longitude:null}];
+ let failure=false, requests=[];
+ await context.route('**/api/articles/public',r=>r.fulfill({json:{articles}}));
+ await context.route('https://routing.openstreetmap.de/**',r=>{
+  requests.push(r.request().url());
+  return r.fulfill({json:failure?{code:'NoRoute'}:{code:'Ok',routes:[{distance:1200,duration:900,geometry:{type:'LineString',coordinates:[[84.95,56.47],[84.951,56.471],[84.96,56.48]]}}]}});
+ });
+ const page=await context.newPage();page.setDefaultTimeout(15000); const errors=[];page.on('pageerror',e=>errors.push(e.message));
+ await page.goto(`${process.env.TEST_SITE_URL || 'http://127.0.0.1:8765'}/HTML/map.html`, {waitUntil:'domcontentloaded',timeout:45000});
+ await page.waitForFunction(()=>document.querySelector('#places-status').textContent.includes('Мест на карте:'));
+ console.log('loaded',await page.locator('#places-status').innerText());
+ assert.equal(await page.locator('.leaflet-marker-icon').count(),7);
+ assert.match(await page.locator('#places-status').innerText(),/без координат: 1/);
+ await page.getByRole('button',{name:'Где я?',exact:true}).click();
+ await page.waitForFunction(()=>document.querySelector('#location-status').textContent.includes('Вы на карте'));
+ await page.getByRole('button',{name:'Все места',exact:true}).click();
+ await page.locator('#map').scrollIntoViewIfNeeded();
+ await page.locator('.leaflet-marker-icon').last().click();
+ assert.equal(await page.locator('.place-popup img').count(),0);
+ await page.getByRole('button',{name:'Маршрут сюда',exact:true}).last().click();
+ await page.waitForFunction(()=>document.querySelector('#route-status').textContent.includes('1.2 км'));
+ console.log('walking route OK');
+ assert.match(requests.at(-1),/routed-foot/); assert.match(requests.at(-1),/84.95,56.47;84.96,56.48/);
+ await page.selectOption('#route-mode','car');
+ await page.waitForFunction(()=>document.querySelector('#route-status').textContent.includes('На машине до'));
+ assert.match(requests.at(-1),/routed-car/);
+ await page.getByRole('button',{name:'Убрать маршрут'}).click();
+ assert.equal(await page.locator('#clear-route').isDisabled(),true);
+ articles=[];await page.getByRole('button',{name:'Обновить места'}).click();
+ await page.waitForFunction(()=>document.querySelector('#places-status').textContent.includes('Мест на карте: 6.'));
+ assert.equal(await page.locator('.leaflet-marker-icon').count(),6);
+ failure=true;await page.getByRole('button',{name:'Все места',exact:true}).click();await page.locator('.leaflet-marker-icon').first().click();
+ await page.getByRole('button',{name:'Маршрут сюда',exact:true}).last().click();
+ await page.waitForFunction(()=>document.querySelector('#route-status').textContent.includes('Не удалось найти маршрут'));
+ await page.setViewportSize({width:390,height:844});
+ assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
+ assert.deepEqual(errors,[]);
+ // Denied geolocation is visible and leaves the catalogue usable.
+ await context.clearPermissions();await context.grantPermissions([]);
+ await page.reload({waitUntil:'domcontentloaded',timeout:45000});await page.getByRole('button',{name:'Где я?',exact:true}).click();
+ await page.waitForFunction(()=>document.querySelector('#location-status').textContent.includes('запрещён'));
+ console.log('PASS: 6 static articles + public article, missing coordinates, safe popup, geolocation, walking/car routes, deletion sync, NoRoute, mobile layout, denied permission; no JS errors');
+ await browser.close();
+})().catch(e=>{console.error(e);process.exit(1)});

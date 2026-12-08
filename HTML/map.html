@@ -1,0 +1,272 @@
+<!DOCTYPE html>
+<html lang="ru">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Tomsk4everyone — Карта</title>
+    
+    <!-- Подключение шрифтов (как в вашем проекте) -->
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@400;600;700&display=swap" rel="stylesheet" />
+
+    <!-- Подключение Leaflet CSS и JS (вместо API Яндекс Карт) -->
+    <link
+      rel="stylesheet"
+      href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
+      integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY="
+      crossorigin=""
+    />
+    <script
+      src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"
+      integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo="
+      crossorigin=""
+    ></script>
+
+    <style>
+      /* Базовые стили из вашего проекта */
+      :root {
+        --green: #019934;
+        --red: #e32636;
+        --white: #fff;
+        --black: #161616;
+        --bg: #f5f5f5;
+      }
+
+      * { box-sizing: border-box; }
+
+      body {
+        margin: 0;
+        min-height: 100vh;
+        font-family: "Montserrat", "Share Tech Mono", system-ui, sans-serif;
+        background: var(--bg);
+        color: var(--black);
+      }
+
+      /* Шапка сайта */
+      header {
+        background: linear-gradient(120deg, rgba(1, 153, 52, 0.08), transparent);
+        padding: clamp(1.5rem, 3vw, 3rem) clamp(1rem, 4vw, 4rem);
+        border-bottom: 1px solid rgba(22, 22, 22, 0.08);
+      }
+
+      header nav {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 1.5rem;
+        margin-bottom: clamp(1.5rem, 3vw, 2.5rem);
+      }
+
+      .logo-link {
+        font-weight: 700;
+        font-size: 1.1rem;
+        letter-spacing: 0.04em;
+        text-transform: uppercase;
+        color: var(--black);
+        text-decoration: none;
+      }
+
+      .nav-links {
+        margin-left: auto;
+        display: flex;
+        flex-wrap: wrap;
+        gap: 1rem;
+      }
+
+      .nav-links a {
+        text-decoration: none;
+        color: var(--black);
+        font-weight: 600;
+        transition: color 0.2s ease;
+      }
+
+      .nav-links a:hover,
+      .nav-links a:focus {
+        color: var(--green);
+      }
+      
+      /* Активная ссылка в меню */
+      .nav-links a.active {
+        color: var(--green);
+      }
+
+      .cta-link {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        padding: 0.65rem 1.5rem;
+        border-radius: 999px;
+        border: none;
+        background: var(--green);
+        color: var(--white);
+        font-weight: 600;
+        text-decoration: none;
+        transition: transform 0.2s ease, box-shadow 0.2s ease;
+      }
+
+      .cta-link:hover {
+        transform: translateY(-2px);
+        box-shadow: 0 12px 24px rgba(1, 153, 52, 0.25);
+      }
+
+      .hero {
+        display: grid;
+        gap: 1rem;
+        align-items: start;
+      }
+
+      .hero h1 {
+        margin: 0;
+        font-size: clamp(2.5rem, 5vw, 4.5rem);
+        text-transform: uppercase;
+        letter-spacing: 0.06em;
+      }
+
+      .hero p {
+        margin: 0;
+        max-width: 720px;
+        font-size: clamp(1rem, 2vw, 1.125rem);
+        line-height: 1.6;
+      }
+
+      .tagline {
+        font-size: clamp(1.25rem, 3vw, 2rem);
+        font-style: italic;
+        color: #616161;
+      }
+
+      main {
+        padding: clamp(2rem, 4vw, 4rem);
+        display: flex;
+        flex-direction: column;
+        flex-grow: 1;
+      }
+
+      /* === СТИЛИ СПЕЦИАЛЬНО ДЛЯ КАРТЫ === */
+      .map-wrapper {
+        background: var(--white);
+        border-radius: 24px;
+        overflow: hidden;
+        box-shadow: 0 16px 40px rgba(0, 0, 0, 0.08);
+        width: 100%;
+        height: 60vh; /* Карта занимает 60% высоты экрана */
+        min-height: 500px;
+        position: relative;
+        z-index: 1;
+        isolation: isolate;
+      }
+
+      #map {
+        width: 100%;
+        height: 100%;
+        z-index: 1;
+      }
+
+      /* Стилизация попапов и подсказок Leaflet под дизайн проекта */
+      .leaflet-popup-content-wrapper {
+        border-radius: 14px;
+        font-family: inherit;
+        box-shadow: 0 10px 30px rgba(0, 0, 0, 0.12);
+        padding: 4px;
+      }
+
+      .leaflet-popup-content {
+        font-family: "Montserrat", system-ui, sans-serif;
+        font-size: 0.95rem;
+        line-height: 1.5;
+        margin: 12px 14px;
+      }
+
+      .leaflet-tooltip {
+        font-family: "Montserrat", system-ui, sans-serif;
+        font-weight: 600;
+        font-size: 0.85rem;
+        border-radius: 8px;
+        box-shadow: 0 4px 12px rgba(0, 0, 0, 0.12);
+        border: 1px solid rgba(0, 0, 0, 0.08);
+        padding: 5px 10px;
+      }
+
+      .custom-map-pin {
+        background: none;
+        border: none;
+      }
+
+      .article-map-pin span { display: block; width: 30px; height: 30px; border: 3px solid white; border-radius: 50% 50% 0 50%; transform: rotate(45deg); background: #019934; box-shadow: 0 3px 8px #0005; }
+      .article-map-pin span::after { content: ""; position: absolute; width: 8px; height: 8px; border-radius: 50%; background: white; top: 8px; left: 8px; }
+      .map-controls { padding: 1.25rem; background: white; border-radius: 20px; margin-bottom: 1rem; }
+      .map-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: .75rem; }
+      .map-button, #route-mode { font: inherit; padding: .7rem 1rem; border-radius: 12px; border: 1px solid #019934; }
+      .map-button { background: #019934; color: white; cursor: pointer; }
+      .map-button.secondary, #route-mode { background: white; color: #161616; }
+      .map-button:disabled { opacity: .5; cursor: default; }
+      .map-button:focus-visible, #route-mode:focus-visible { outline: 3px solid #1976d2; outline-offset: 3px; }
+      .map-controls p { line-height: 1.5; margin: .75rem 0 0; }
+      .map-note { font-size: .8rem; color: #616161; }
+      .place-popup { display: grid; gap: .75rem; min-width: 180px; }
+      @media (max-width: 600px) {
+        header nav {
+          flex-direction: column;
+          align-items: flex-start;
+        }
+        .nav-links {
+          margin-left: 0;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <!-- Шапка сайта -->
+    <header>
+      <nav>
+        <a class="logo-link" href="../index.html">Томск для каждого</a>
+        <div class="nav-links">
+          <a href="./articlepage.html">Статьи</a>
+          <!-- Добавили ссылку на карту и сделали её активной -->
+          <a href="./map.html" class="active">Карта</a>
+          <a href="./tasks.html">Задания</a>
+          <a href="./about.html">О нас</a>
+        </div>
+        <a class="cta-link" href="./auth.html">Войти</a>
+      </nav>
+      
+      <section class="hero">
+        <h1>Карта Томска</h1>
+        <p class="tagline">
+          Исследуй город интерактивно
+        </p>
+        <p>
+          Находите интересные локации, памятники и знаковые заведения Томска. От легендарного ТУСУРа до уютных мест для перекуса.
+        </p>
+      </section>
+    </header>
+
+    <!-- Основной контент с картой -->
+    <main>
+      <section class="map-controls" aria-label="Управление картой">
+        <div class="map-toolbar">
+          <button type="button" class="map-button" id="locate-user">Где я?</button>
+          <button type="button" class="map-button secondary" id="show-places">Все места</button>
+          <label for="route-mode">Маршрут</label>
+          <select id="route-mode"><option value="foot">Пешком</option><option value="car">На машине</option></select>
+          <button type="button" class="map-button secondary" id="refresh-places">Обновить места</button>
+          <button type="button" class="map-button secondary" id="retry-route">Повторить маршрут</button>
+          <button type="button" class="map-button secondary" id="clear-route" disabled>Убрать маршрут</button>
+        </div>
+        <p id="places-status" role="status">Загружаем места…</p>
+        <p id="location-status" role="status">Нажмите «Где я?», чтобы увидеть себя на карте.</p>
+        <p id="route-status" role="status">Выберите место на карте и нажмите «Маршрут сюда».</p>
+        <p class="map-note">При построении маршрута ваши координаты и выбранное место передаются сервису маршрутов.
+          Маршруты: <a href="https://routing.openstreetmap.de/about.html">OSRM / FOSSGIS</a>, данные OpenStreetMap.</p>
+      </section>
+      <div class="map-wrapper">
+        <div id="map"></div>
+      </div>
+    </main>
+
+    <!-- Подключаем скрипт логики карты -->
+    <script src="../JS/config.js"></script>
+    <script src="../JS/map.js"></script>
+  </body>
+</html>

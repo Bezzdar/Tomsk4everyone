@@ -89,6 +89,14 @@
             </div>
           </div>
 
+          <fieldset class="ae-group">
+            <legend>Место на карте</legend>
+            <p class="ae-hint">Для статьи о месте укажите обе координаты. После публикации оно появится на карте. Для статьи без конкретного места оставьте поля пустыми.</p>
+            <label for="ae-latitude">Широта (например, 56.473111)</label>
+            <input id="ae-latitude" type="number" step="any" min="-90" max="90">
+            <label for="ae-longitude">Долгота (например, 84.950669)</label>
+            <input id="ae-longitude" type="number" step="any" min="-180" max="180">
+          </fieldset>
           <div class="ae-toolbar">
             <button type="button" data-wrap="strong"><strong>B</strong></button>
             <button type="button" data-wrap="em"><em>I</em></button>
@@ -143,6 +151,8 @@
   function fillForm() {
     document.getElementById('ae-title-input').value = editingArticle?.title || '';
     document.getElementById('ae-excerpt-input').value = editingArticle?.excerpt || '';
+    document.getElementById('ae-latitude').value = editingArticle?.latitude ?? '';
+    document.getElementById('ae-longitude').value = editingArticle?.longitude ?? '';
     document.getElementById('ae-tags-input').value = editingArticle?.tags || '';
     document.getElementById('ae-html-textarea').value = editingArticle?.content || STARTER;
 
@@ -246,18 +256,27 @@
     }
   }
 
+  function coordinateValue(id) {
+    const input = document.getElementById(id);
+    if (!input.validity.valid) throw new Error('Проверьте координаты места');
+    return input.value === '' ? null : Number(input.value);
+  }
+
   function collectPayload() {
     return {
       title: document.getElementById('ae-title-input').value.trim(),
       excerpt: document.getElementById('ae-excerpt-input').value.trim(),
       tags: document.getElementById('ae-tags-input').value.trim(),
       body: document.getElementById('ae-html-textarea').value.trim(),
+      latitude: coordinateValue('ae-latitude'),
+      longitude: coordinateValue('ae-longitude'),
       templateType: 'classic',
       coverImage: uploadedCoverUrl,
     };
   }
 
   function validatePayload(payload) {
+    if ((payload.latitude === null) !== (payload.longitude === null)) throw new Error('Укажите обе координаты места');
     if (!payload.title) throw new Error('Введите заголовок статьи');
     const textLength = payload.body.replace(/<[^>]+>/g, '').trim().length;
     if (textLength < 200) throw new Error('Текст статьи должен быть не менее 200 символов');
