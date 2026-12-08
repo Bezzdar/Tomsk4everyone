@@ -1,4 +1,5 @@
 import logging
+import math
 import os
 import re
 import uuid
@@ -176,6 +177,8 @@ def article_to_response(row):
         'content': row['body'],
         'excerpt': row.get('excerpt') or '',
         'tags': row.get('tags') or '',
+        'latitude': row.get('latitude'),
+        'longitude': row.get('longitude'),
         'status': row.get('status') or 'draft',
         'templateType': row.get('template_type') or 'classic',
         'coverImage': row.get('cover_image') or '',
@@ -187,6 +190,22 @@ def article_to_response(row):
         'authorId': row.get('author_id'),
         'authorName': row.get('author_name') or '',
     }
+
+
+def article_coordinates(data):
+    """A place has either two finite WGS84 coordinates or neither."""
+    lat, lon = data.get('latitude'), data.get('longitude')
+    if lat in (None, '') and lon in (None, ''):
+        return None, None
+    if isinstance(lat, bool) or isinstance(lon, bool):
+        raise ValueError('Координаты должны быть числами')
+    try:
+        lat, lon = float(lat), float(lon)
+    except (TypeError, ValueError):
+        raise ValueError('Укажите широту и долготу места')
+    if not math.isfinite(lat) or not math.isfinite(lon) or not -90 <= lat <= 90 or not -180 <= lon <= 180:
+        raise ValueError('Широта должна быть от −90 до 90, долгота — от −180 до 180')
+    return lat, lon
 
 
 def create_slug(title):
@@ -446,7 +465,7 @@ def serve_upload(filename):
 def get_public_articles():
     with cursor() as cur:
         cur.execute(
-            '''SELECT a.id, a.title, a.slug, a.body, a.excerpt, a.tags, a.status,
+            '''SELECT a.latitude, a.longitude, a.id, a.title, a.slug, a.body, a.excerpt, a.tags, a.status,
                       a.template_type, a.cover_image, a.rating,
                       a.created_at, a.updated_at, a.published_at, a.author_id,
                       COALESCE(u.username, u.email) AS author_name
@@ -463,7 +482,7 @@ def get_public_articles():
 def get_public_article_by_slug(slug):
     with cursor() as cur:
         cur.execute(
-            '''SELECT a.id, a.title, a.slug, a.body, a.excerpt, a.tags, a.status,
+            '''SELECT a.latitude, a.longitude, a.id, a.title, a.slug, a.body, a.excerpt, a.tags, a.status,
                       a.template_type, a.cover_image, a.rating,
                       a.created_at, a.updated_at, a.published_at, a.author_id,
                       COALESCE(u.username, u.email) AS author_name
@@ -483,7 +502,7 @@ def get_public_article_by_slug(slug):
 def get_user_articles(current_user_id):
     with cursor() as cur:
         cur.execute(
-            '''SELECT id, title, slug, body, excerpt, tags, status, template_type,
+            '''SELECT latitude, longitude, id, title, slug, body, excerpt, tags, status, template_type,
                       cover_image, moderator_comment, rating,
                       created_at, updated_at, published_at, author_id
                FROM articles WHERE author_id=%s ORDER BY created_at DESC''',
@@ -504,6 +523,10 @@ def create_article(current_user_id):
     tags = (data.get('tags') or '').strip()
     template_type = (data.get('templateType') or 'classic').strip()
     cover_image = (data.get('coverImage') or '').strip()
+    try:
+        latitude, longitude = article_coordinates(data)
+    except ValueError as error:
+        return jsonify({'error': str(error)}), 400
 
     if requested_status not in CREATE_STATUSES:
         return jsonify({'error': 'При создании доступны только черновик и отправка на модерацию'}), 400
@@ -524,14 +547,14 @@ def create_article(current_user_id):
         cur.execute(
             '''INSERT INTO articles
                (title, slug, author_id, body, excerpt, tags, template_type,
-                cover_image, status, created_at, updated_at)
-               VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, NOW(), NOW())
-               RETURNING id, title, slug, author_id, body, excerpt, tags,
+                cover_image, status, latitude, longitude, created_at, updated_at)
+               VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, NOW(), NOW())
+               RETURNING latitude, longitude, id, title, slug, author_id, body, excerpt, tags,
                          template_type, cover_image, moderator_comment, status,
                          rating, created_at, updated_at, published_at''',
             (
                 title, slug, current_user_id, body, excerpt, tags,
-                template_type, cover_image, requested_status,
+                template_type, cover_image, requested_status, latitude, longitude,
             ),
         )
         article = article_to_response(cur.fetchone())
@@ -545,7 +568,7 @@ def create_article(current_user_id):
 def get_article(current_user_id, article_id):
     with cursor() as cur:
         cur.execute(
-            '''SELECT a.id, a.title, a.slug, a.body, a.excerpt, a.tags, a.status,
+            '''SELECT a.latitude, a.longitude, a.id, a.title, a.slug, a.body, a.excerpt, a.tags, a.status,
                       a.template_type, a.cover_image, a.moderator_comment,
                       a.rating, a.author_id, a.created_at, a.updated_at,
                       a.published_at, COALESCE(u.username, u.email) AS author_name
@@ -571,6 +594,10 @@ def update_article(current_user_id, article_id):
     excerpt = (data.get('excerpt') or '').strip()
     tags = (data.get('tags') or '').strip()
     cover_image = (data.get('coverImage') or '').strip()
+    try:
+        latitude, longitude = article_coordinates(data)
+    except ValueError as error:
+        return jsonify({'error': str(error)}), 400
 
     if not title or not raw_body:
         return jsonify({'error': 'Заголовок и текст статьи обязательны'}), 400
@@ -583,7 +610,7 @@ def update_article(current_user_id, article_id):
         excerpt = body_text[:200] + ('...' if len(body_text) > 200 else '')
 
     with cursor(commit=True) as cur:
-        cur.execute('SELECT author_id, status FROM articles WHERE id=%s', (article_id,))
+        cur.execute('SELECT author_id, status, latitude, longitude FROM articles WHERE id=%s', (article_id,))
         existing = cur.fetchone()
         if not existing:
             return jsonify({'error': 'Статья не найдена'}), 404
@@ -592,16 +619,18 @@ def update_article(current_user_id, article_id):
         if existing['status'] not in {'draft', 'needs_revision'}:
             return jsonify({'error': 'Статья недоступна для редактирования в текущем статусе'}), 409
 
+        if 'latitude' not in data and 'longitude' not in data:
+            latitude, longitude = existing['latitude'], existing['longitude']
         slug = unique_slug(cur, title, article_id)
         cur.execute(
             '''UPDATE articles
                SET title=%s, slug=%s, body=%s, excerpt=%s, tags=%s,
-                   template_type='classic', cover_image=%s, updated_at=NOW()
+                   template_type='classic', cover_image=%s, latitude=%s, longitude=%s, updated_at=NOW()
                WHERE id=%s
-               RETURNING id, title, slug, author_id, body, excerpt, tags,
+               RETURNING latitude, longitude, id, title, slug, author_id, body, excerpt, tags,
                          template_type, cover_image, moderator_comment, status,
                          rating, created_at, updated_at, published_at''',
-            (title, slug, body, excerpt, tags, cover_image, article_id),
+            (title, slug, body, excerpt, tags, cover_image, latitude, longitude, article_id),
         )
         article = article_to_response(cur.fetchone())
     return jsonify({'message': 'Статья обновлена', 'article': article})
@@ -624,7 +653,7 @@ def submit_article(current_user_id, article_id):
             '''UPDATE articles
                SET status='submitted', moderator_comment='', updated_at=NOW()
                WHERE id=%s
-               RETURNING id, title, slug, author_id, body, excerpt, tags,
+               RETURNING latitude, longitude, id, title, slug, author_id, body, excerpt, tags,
                          template_type, cover_image, moderator_comment, status,
                          rating, created_at, updated_at, published_at''',
             (article_id,),
@@ -655,7 +684,7 @@ def delete_article(current_user_id, article_id):
 def get_moderator_articles(_current_user_id):
     with cursor() as cur:
         cur.execute(
-            '''SELECT a.id, a.title, a.slug, a.body, a.excerpt, a.tags, a.status,
+            '''SELECT a.latitude, a.longitude, a.id, a.title, a.slug, a.body, a.excerpt, a.tags, a.status,
                       a.template_type, a.cover_image, a.moderator_comment,
                       a.rating, a.created_at, a.updated_at, a.published_at,
                       a.author_id, COALESCE(u.username, u.email) AS author_name
@@ -699,7 +728,7 @@ def moderate_article(current_user_id, article_id):
                 SET status=%s, moderator_comment=%s, moderated_by=%s,
                     moderated_at=NOW(), published_at={published_at}, updated_at=NOW()
                 WHERE id=%s
-                RETURNING id, title, slug, author_id, body, excerpt, tags,
+                RETURNING latitude, longitude, id, title, slug, author_id, body, excerpt, tags,
                           template_type, cover_image, moderator_comment, status,
                           rating, created_at, updated_at, published_at''',
             (new_status, comment, current_user_id, article_id),

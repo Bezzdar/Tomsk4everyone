@@ -8,6 +8,7 @@
   const fallback = '/api';
 
   window.APP_CONFIG = {
+    ROUTING_ENDPOINTS: window.__TOMSK_CONFIG__?.ROUTING_ENDPOINTS || {},
     API_BASE: (fromGlobal || fromMeta || fallback).replace(/\/$/, ''),
   };
 })();
